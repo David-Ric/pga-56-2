@@ -1,6 +1,6 @@
 
-const CACHE = "pwabuilder-offline-V65";
-const CACHE_ASSETS = "pwabuilder-assets-V65";
+const CACHE = "pwabuilder-offline-V67";
+const CACHE_ASSETS = "pwabuilder-assets-V67";
 const APP_SHELL_URLS = ["/pga/", "/pga/index.html"];
 const OFFLINE_FALLBACK_URL = "/pga/";
 
