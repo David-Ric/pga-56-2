@@ -10336,10 +10336,12 @@ WHERE PRO.CODPROD <> 0 AND PRO.USOPROD IN ('V','R')`;
           await GetiTensTabelaPrecoDuplicada();
           setPesquisaPedido(false);
           pesquisaPedido = false;
-          let itensUsar: iItemPedidoVenda[] = Array.isArray((response as any)?.itens)
+          const round2 = (n: number) =>
+            Math.round(Number(n || 0) * 100) / 100;
+          let itensUsarApi: iItemPedidoVenda[] = Array.isArray((response as any)?.itens)
             ? (((response as any)?.itens as any[]) as iItemPedidoVenda[])
             : [];
-          if ((Array.isArray(itensUsar) ? itensUsar.length : 0) === 0) {
+          if ((Array.isArray(itensUsarApi) ? itensUsarApi.length : 0) === 0) {
             try {
               const itensResp = await api.get(
                 `/api/ItemPedidoVenda/filter/pedidoId?pagina=1&totalpagina=999&pedidoId=${encodeURIComponent(
@@ -10347,11 +10349,7 @@ WHERE PRO.CODPROD <> 0 AND PRO.USOPROD IN ('V','R')`;
                 )}`
               );
               const itensVindoGet: iItemPedidoVenda[] = itensResp?.data?.data ?? [];
-              console.log(
-                'Mobile via modal: itens da API',
-                Array.isArray(itensVindoGet) ? itensVindoGet.length : 0
-              );
-              itensUsar = itensVindoGet;
+              itensUsarApi = itensVindoGet;
               if ((Array.isArray(itensVindoGet) ? itensVindoGet.length : 0) === 0) {
                 try {
                   const itensResp2 = await api.get(
@@ -10359,12 +10357,50 @@ WHERE PRO.CODPROD <> 0 AND PRO.USOPROD IN ('V','R')`;
                   );
                   const itensVindoGet2: iItemPedidoVenda[] =
                     itensResp2?.data?.data ?? [];
-                  console.log(
-                    'Mobile via modal: fallback itens por palMPV',
-                    Array.isArray(itensVindoGet2) ? itensVindoGet2.length : 0
-                  );
-                  itensUsar = itensVindoGet2;
+                  itensUsarApi = itensVindoGet2;
                 } catch {}
+              }
+            } catch {}
+          }
+          const itensFiltradosApi = (Array.isArray(itensUsarApi) ? itensUsarApi : []).filter(
+            (item: any) =>
+              Number(item?.valUnit || 0) > 0 && Number(item?.valTotal || 0) > 0
+          ) as iItemPedidoVenda[];
+          const somaApi = (itensFiltradosApi || []).reduce(
+            (acc: number, item: any) => acc + Number(item?.valTotal || 0),
+            0
+          );
+          const bateApi =
+            Math.abs(round2(somaApi) - round2(Number(response?.valor || 0))) < 0.01;
+          let itensUsar: iItemPedidoVenda[] = itensFiltradosApi;
+          if (!bateApi) {
+            try {
+              const db = await openDB<PgamobileDB>('pgamobile', versao);
+              const store = db.transaction('itemPedidoVenda', 'readonly').objectStore('itemPedidoVenda');
+              const alvo = String(response?.palMPV || pal).trim();
+              let itensLocal: any[] = [];
+              try {
+                const idx = (store as any).index('palMPV');
+                itensLocal = (await idx.getAll(alvo as any)) as any[];
+              } catch {
+                const todosItens = await store.getAll();
+                itensLocal = (todosItens as any[]).filter(
+                  (it: any) =>
+                    String(it?.palMPV || it?.palmpv || '').trim() === alvo
+                );
+              }
+              const itensLocalFiltrados = itensLocal.filter(
+                (item: any) =>
+                  Number(item?.valUnit || 0) > 0 && Number(item?.valTotal || 0) > 0
+              ) as iItemPedidoVenda[];
+              const somaLocal = (itensLocalFiltrados || []).reduce(
+                (acc: number, item: any) => acc + Number(item?.valTotal || 0),
+                0
+              );
+              const bateLocal =
+                Math.abs(round2(somaLocal) - round2(Number(response?.valor || 0))) < 0.01;
+              if (bateLocal && itensLocalFiltrados.length > 0) {
+                itensUsar = itensLocalFiltrados;
               }
             } catch {}
           }
@@ -11051,7 +11087,84 @@ WHERE PRO.CODPROD <> 0 AND PRO.USOPROD IN ('V','R')`;
           localStorage.setItem('PedidoInfoObservacao', String(cab?.observacao || ''));
           localStorage.setItem('PedidoSelecionadoOrigem', 'api');
         } catch {}
-        await GetitensPedidoVendaIdLista();
+        const round2 = (n: number) =>
+          Math.round(Number(n || 0) * 100) / 100;
+        const palAtual = String(cab?.palMPV || '').trim();
+        let itensUsarApi: iItemPedidoVenda[] = Array.isArray((cab as any)?.itens)
+          ? (((cab as any)?.itens as any[]) as iItemPedidoVenda[])
+          : [];
+        if (!Array.isArray(itensUsarApi) || itensUsarApi.length === 0) {
+          try {
+            const respItens = await api.get(
+              `/api/ItemPedidoVenda/filter/pedidoId?pagina=1&totalpagina=999&pedidoId=${encodeURIComponent(
+                palAtual
+              )}`
+            );
+            itensUsarApi = (respItens?.data?.data as any[]) || [];
+          } catch {}
+        }
+        const itensFiltradosApi = (Array.isArray(itensUsarApi) ? itensUsarApi : []).filter(
+          (item: any) =>
+            Number(item?.valUnit || 0) > 0 && Number(item?.valTotal || 0) > 0
+        ) as iItemPedidoVenda[];
+        const somaApi = (itensFiltradosApi || []).reduce(
+          (acc: number, item: any) => acc + Number(item?.valTotal || 0),
+          0
+        );
+        const bateApi = Math.abs(round2(somaApi) - round2(Number(cab?.valor || 0))) < 0.01;
+        let itensFinal: iItemPedidoVenda[] = itensFiltradosApi;
+        if (!bateApi) {
+          try {
+            const db = await openDB<PgamobileDB>('pgamobile', versao);
+            const store = db.transaction('itemPedidoVenda', 'readonly').objectStore('itemPedidoVenda');
+            const alvo = palAtual;
+            let itensLocal: any[] = [];
+            try {
+              const idx = (store as any).index('palMPV');
+              itensLocal = (await idx.getAll(alvo as any)) as any[];
+            } catch {
+              const todosItens = await store.getAll();
+              itensLocal = (todosItens as any[]).filter(
+                (it: any) =>
+                  String(it?.palMPV || it?.palmpv || '').trim() === alvo
+              );
+            }
+            const itensLocalFiltrados = itensLocal.filter(
+              (item: any) =>
+                Number(item?.valUnit || 0) > 0 && Number(item?.valTotal || 0) > 0
+            ) as iItemPedidoVenda[];
+            const somaLocal = (itensLocalFiltrados || []).reduce(
+              (acc: number, item: any) => acc + Number(item?.valTotal || 0),
+              0
+            );
+            const bateLocal =
+              Math.abs(round2(somaLocal) - round2(Number(cab?.valor || 0))) < 0.01;
+            if (bateLocal && itensLocalFiltrados.length > 0) {
+              itensFinal = itensLocalFiltrados;
+            }
+          } catch {}
+        }
+        setSucess(100);
+        sucess = 100;
+        setItensPedidoSelecionadoList(itensFinal);
+        itensPedidoSelecionadoList = itensFinal;
+        setTotalPaginasItens(Math.ceil(itensFinal.length / qtdePaginaItens));
+        totalPaginasItens = Math.ceil(itensFinal.length / qtdePaginaItens);
+        setItensPedidoSelecionado(
+          itensFinal.slice(
+            (paginaItens - 1) * qtdePaginaItens,
+            paginaItens * qtdePaginaItens
+          ) || []
+        );
+        itensPedidoSelecionado =
+          itensFinal.slice(
+            (paginaItens - 1) * qtdePaginaItens,
+            paginaItens * qtdePaginaItens
+          ) || [];
+        setLoadingItensPedidoSelecionado(false);
+        setShowMensageLoading(false);
+        setPesquisaPedido(true);
+        pesquisaPedido = true;
         setLoading(false);
         window.scrollTo(0, 0);
       } catch (error) {
